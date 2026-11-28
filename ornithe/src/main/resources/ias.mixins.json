@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "compatibilityLevel": "JAVA_8",
+  "package": "ru.vidtu.ias.mixins",
+  "client": [
+    "MinecraftAccessor",
+    "MinecraftMixin",
+    "ScreenMixin",
+    "TextFieldWidgetAccessor",
+    "ToastGuiMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
