@@ -420,6 +420,9 @@ public final class MSAuth {
             try {
                 // Check the code.
                 int status = response.statusCode();
+                if (status == 429) {
+                    throw new FriendlyException("Rate limited (429) by Minecraft services", "ias.error.rateLimit");
+                }
                 if (status != HttpURLConnection.HTTP_OK) {
                     throw new IllegalArgumentException("Invalid status code: " + status);
                 }
@@ -456,6 +459,11 @@ public final class MSAuth {
             try {
                 // Check the code.
                 int status = response.statusCode();
+
+                // Too many requests.
+                if (status == 429) {
+                    throw new FriendlyException("Rate limited (429) by Minecraft services", "ias.error.rateLimit");
+                }
 
                 // Probable case - no profile linked. (no Minecraft account)
                 if (status == HttpURLConnection.HTTP_NOT_FOUND) {
