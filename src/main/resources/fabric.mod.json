@@ -21,19 +21,8 @@
   "icon": "ias.png",
   "environment": "client",
   "entrypoints": {
-    "client": [
-      //? if >=1.21.8 {
-      "ru.vidtu.ias.platform.IFabric"
-      //?} else {
-      /*"ru.vidtu.ias.IASFabric"
-      *///?}
-    ],
     "modmenu": [
-      //? if >=1.21.8 {
-      "ru.vidtu.ias.platform.IModMenu"
-      //?} else {
-      /*"ru.vidtu.ias.IASModMenu"
-      *///?}
+      "ru.vidtu.ias.IASModMenu"
     ]
   },
   "mixins": [
@@ -43,13 +32,10 @@
     }
   ],
   "depends": {
-    "minecraft": "${minecraft}",
-    "fabric-lifecycle-events-v1": "*",
-    "fabric-resource-loader-${fabricResourceLoaderRevision}": "*",
-    "fabric-screen-api-v1": "*"
+    "fabricloader": ">=0.17.0",
+    "minecraft": "1.8.9"
   },
-  "recommends": {
-    "${fabricApiName}": "*",
+  "suggests": {
     "modmenu": "*"
   },
   "custom": {
@@ -63,13 +49,6 @@
         "ias.help.errors": "https://github.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/blob/main/docs/ERRORS.md",
         "ias.help.stolen": "https://github.com/The-Fireplace-Minecraft-Mods/In-Game-Account-Switcher/blob/main/docs/STOLEN.md"
       }
-    },
-    "catalogue": {
-      "icon": {
-        "image": "ias.png",
-        "item": "player_head"
-      },
-      "banner": "ias.png"
     }
   }
 }

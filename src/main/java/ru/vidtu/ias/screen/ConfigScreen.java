@@ -1,5 +1,7 @@
 /*
- * In-Game Account Switcher is a mod for Minecraft that allows you to change your logged in account in-game, without restarting Minecraft.
+ * In-Game Account Switcher is a third-party mod for Minecraft Java Edition that
+ * allows you to change your logged in account in-game, without restarting it.
+ *
  * Copyright (C) 2015-2022 The_Fireplace
  * Copyright (C) 2021-2026 VidTu
  *
@@ -19,484 +21,267 @@
 
 package ru.vidtu.ias.screen;
 
-import net.minecraft.ChatFormatting;
-//? if >=26.1 {
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-//?} else
-/*import net.minecraft.client.gui.GuiGraphics;*/
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.AlertScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.network.chat.CommonComponents;
-import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.resource.language.I18n;
+import net.minecraft.client.sound.instance.SimpleSoundInstance;
+import net.minecraft.resource.Identifier;
+import net.minecraft.text.Formatting;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import ru.vidtu.ias.IAS;
+import ru.vidtu.ias.IASMinecraft;
 import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.config.ServerMode;
 import ru.vidtu.ias.config.TextAlign;
+import ru.vidtu.ias.legacy.IASButton;
+import ru.vidtu.ias.legacy.IASRender;
+import ru.vidtu.ias.legacy.IASTextField;
+import ru.vidtu.ias.legacy.LegacyCheckbox;
 import ru.vidtu.ias.utils.Expression;
+import ru.vidtu.ias.utils.IUtils;
 
-import java.time.Duration;
-import java.util.Objects;
+import java.util.Collections;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * IAS config screen.
  *
  * @author VidTu
  */
-public final class ConfigScreen extends Screen {
+public final class ConfigScreen extends IASScreen {
     /**
      * Logger for this class.
      */
-    private static final Logger LOGGER = LoggerFactory.getLogger("IAS/ConfigScreen");
-
-    /**
-     * Parent screen, {@code null} if none.
-     */
-    private final Screen parent;
-
-    /**
-     * Title text X.
-     */
-    private EditBox titleTextX;
-
-    /**
-     * Title text Y.
-     */
-    private EditBox titleTextY;
-
-    /**
-     * Title text align.
-     */
-    private Button titleTextAlign;
-
-    /**
-     * Title button X.
-     */
-    private EditBox titleButtonX;
-
-    /**
-     * Title button Y.
-     */
-    private EditBox titleButtonY;
-
-    /**
-     * Servers text X.
-     */
-    private EditBox serversTextX;
-
-    /**
-     * Servers text Y.
-     */
-    private EditBox serversTextY;
-
-    /**
-     * Servers text align.
-     */
-    private Button serversTextAlign;
-
-    /**
-     * Servers button X.
-     */
-    private EditBox serversButtonX;
-
-    /**
-     * Servers button Y.
-     */
-    private EditBox serversButtonY;
+    private static final Logger LOGGER = LogManager.getLogger("IAS/ConfigScreen");
 
     /**
      * Creates a new screen.
      *
-     * @param parent Parent screen, {@code null} if none
+     * @param parent Parent screen
      */
     public ConfigScreen(Screen parent) {
-        super(Component.translatable("ias.config"));
-        this.parent = parent;
+        super(parent, I18n.translate("ias.config"));
     }
 
     @Override
-    protected void init() {
+    public void init() {
         // Bruh.
-        assert this.minecraft != null;
-
-        // Disabled check.
         if (IAS.disabled()) {
-            //$set_screen 'this.minecraft' 'new AlertScreen(this::onClose, Component.translatable("ias.disabled.title").withStyle(ChatFormatting.RED),Component.translatable("ias.disabled.text"), CommonComponents.GUI_BACK, true)'
-            this.minecraft.gui.setScreen(new AlertScreen(this::onClose, Component.translatable("ias.disabled.title").withStyle(ChatFormatting.RED),Component.translatable("ias.disabled.text"), CommonComponents.GUI_BACK, true));
+            this.minecraft.openScreen(new AlertScreen(this::onClose, Formatting.RED + I18n.translate("ias.disabled.title"),
+                    I18n.translate("ias.disabled.text"), I18n.translate("gui.back")));
             return;
         }
 
-        // Title Text.
-        Checkbox box = Checkbox.builder(Component.translatable("ias.config.titleText"), this.font)
-                .pos(5, 20)
-                .selected(IASConfig.titleText)
-                .onValueChange((cb, value) -> {
+        // Title text.
+        IASButton[] titleTextAlign = new IASButton[1];
+        IASTextField[] titleText = this.positionRow(20, "titleText", IASConfig.titleText, value -> {
                     IASConfig.titleText = value;
-                    this.titleTextX.active = value;
-                    this.titleTextY.active = value;
-                    this.titleTextX.setEditable(value);
-                    this.titleTextY.setEditable(value);
-                    this.titleTextAlign.active = value;
-                })
-                .tooltip(Tooltip.create(Component.translatable("ias.config.titleText.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
+                    titleTextAlign[0].active = value;
+                },
+                () -> IASConfig.titleTextX, value -> IASConfig.titleTextX = value,
+                () -> IASConfig.titleTextY, value -> IASConfig.titleTextY = value);
+        titleTextAlign[0] = this.alignButton(20, "titleTextAlign", titleText, () -> IASConfig.titleTextAlign, value -> IASConfig.titleTextAlign = value);
 
-        // Title Text X.
-        this.titleTextX = new EditBox(this.font, 9 + box.getWidth(), 20, 75, 20, this.titleTextX, Component.translatable("ias.config.titleText.x"));
-        this.titleTextX.setHint(this.titleTextX.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.titleTextX.setTooltip(Tooltip.create(Component.translatable("ias.config.titleText.x.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.titleTextX.setTooltipDelay(Duration.ofMillis(250L));
-        this.titleTextX.active = box.selected();
-        this.titleTextX.setEditable(box.selected());
-        this.titleTextX.setMaxLength(128);
-        this.titleTextX.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.titleTextX = value;
-            this.titleTextX.setTextColor(Expression.positionValidityColor(value, this.width, this.height, true));
-        });
-        this.titleTextX.setValue(Objects.requireNonNullElse(IASConfig.titleTextX, ""));
-        this.addRenderableWidget(this.titleTextX);
+        // Title button.
+        this.positionRow(44, "titleButton", IASConfig.titleButton, value -> IASConfig.titleButton = value,
+                () -> IASConfig.titleButtonX, value -> IASConfig.titleButtonX = value,
+                () -> IASConfig.titleButtonY, value -> IASConfig.titleButtonY = value);
 
-        // Title Text Y.
-        this.titleTextY = new EditBox(this.font, 88 + box.getWidth(), 20, 75, 20, this.titleTextY, Component.translatable("ias.config.titleText.y"));
-        this.titleTextY.setHint(this.titleTextY.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.titleTextY.setTooltip(Tooltip.create(Component.translatable("ias.config.titleText.y.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.titleTextY.setTooltipDelay(Duration.ofMillis(250L));
-        this.titleTextY.active = box.selected();
-        this.titleTextY.setEditable(box.selected());
-        this.titleTextY.setMaxLength(128);
-        this.titleTextY.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.titleTextY = value;
-            this.titleTextY.setTextColor(Expression.positionValidityColor(value, this.width, this.height, false));
-        });
-        this.titleTextY.setValue(Objects.requireNonNullElse(IASConfig.titleTextY, ""));
-        this.addRenderableWidget(this.titleTextY);
-
-        // Title Text Align.
-        this.titleTextAlign = Button.builder(CommonComponents.optionNameValue(Component.translatable("ias.config.titleTextAlign"), Component.translatable(IASConfig.titleTextAlign.toString())), btn -> {
-                    // This could be implemented with indexing, but there aren't too many options.
-                    IASConfig.titleTextAlign = switch (IASConfig.titleTextAlign) {
-                        case LEFT -> TextAlign.CENTER;
-                        case CENTER -> TextAlign.RIGHT;
-                        case RIGHT -> TextAlign.LEFT;
-                    };
-                    btn.setMessage(CommonComponents.optionNameValue(Component.translatable("ias.config.titleTextAlign"), Component.translatable(IASConfig.titleTextAlign.toString())));
-                })
-                .bounds(167 + box.getWidth(), 20, Math.min(150, Math.max(20, this.width - 171 - box.getWidth())), 20)
-                .build();
-        this.titleTextAlign.active = box.selected();
-        this.titleTextAlign.setTooltip(Tooltip.create(Component.translatable("ias.config.titleTextAlign.tip")));
-        this.titleTextAlign.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(this.titleTextAlign);
-
-        // Title Button.
-        box = Checkbox.builder(Component.translatable("ias.config.titleButton"), this.font)
-                .pos(5, 44)
-                .selected(IASConfig.titleButton)
-                .onValueChange((cb, value) -> {
-                    IASConfig.titleButton = value;
-                    this.titleButtonX.active = value;
-                    this.titleButtonY.active = value;
-                    this.titleButtonX.setEditable(value);
-                    this.titleButtonY.setEditable(value);
-                })
-                .tooltip(Tooltip.create(Component.translatable("ias.config.titleButton.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
-
-        // Title Button X.
-        this.titleButtonX = new EditBox(this.font, 9 + box.getWidth(), 44, 75, 20, this.titleButtonX, Component.translatable("ias.config.titleButton.x"));
-        this.titleButtonX.setHint(this.titleButtonX.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.titleButtonX.setTooltip(Tooltip.create(Component.translatable("ias.config.titleButton.x.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.titleButtonX.setTooltipDelay(Duration.ofMillis(250L));
-        this.titleButtonX.active = box.selected();
-        this.titleButtonX.setEditable(box.selected());
-        this.titleButtonX.setMaxLength(128);
-        this.titleButtonX.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.titleButtonX = value;
-            this.titleButtonX.setTextColor(Expression.positionValidityColor(value, this.width, this.height, true));
-        });
-        this.titleButtonX.setValue(Objects.requireNonNullElse(IASConfig.titleButtonX, ""));
-        this.addRenderableWidget(this.titleButtonX);
-
-        // Title Button Y.
-        this.titleButtonY = new EditBox(this.font, 88 + box.getWidth(), 44, 75, 20, this.titleButtonY, Component.translatable("ias.config.titleButton.y"));
-        this.titleButtonY.setHint(this.titleButtonY.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.titleButtonY.setTooltip(Tooltip.create(Component.translatable("ias.config.titleButton.y.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.titleButtonY.setTooltipDelay(Duration.ofMillis(250L));
-        this.titleButtonY.active = box.selected();
-        this.titleButtonY.setEditable(box.selected());
-        this.titleButtonY.setMaxLength(128);
-        this.titleButtonY.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.titleButtonY = value;
-            this.titleButtonY.setTextColor(Expression.positionValidityColor(value, this.width, this.height, false));
-        });
-        this.titleButtonY.setValue(Objects.requireNonNullElse(IASConfig.titleButtonY, ""));
-        this.addRenderableWidget(this.titleButtonY);
-
-        // Servers Text.
-        box = Checkbox.builder(Component.translatable("ias.config.serversText"), this.font)
-                .pos(5, 68)
-                .selected(IASConfig.serversText)
-                .onValueChange((cb, value) -> {
+        // Servers text.
+        IASButton[] serversTextAlign = new IASButton[1];
+        IASTextField[] serversText = this.positionRow(68, "serversText", IASConfig.serversText, value -> {
                     IASConfig.serversText = value;
-                    this.serversTextX.active = value;
-                    this.serversTextY.active = value;
-                    this.serversTextX.setEditable(value);
-                    this.serversTextY.setEditable(value);
-                    this.serversTextAlign.active = value;
-                })
-                .tooltip(Tooltip.create(Component.translatable("ias.config.serversText.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
+                    serversTextAlign[0].active = value;
+                },
+                () -> IASConfig.serversTextX, value -> IASConfig.serversTextX = value,
+                () -> IASConfig.serversTextY, value -> IASConfig.serversTextY = value);
+        serversTextAlign[0] = this.alignButton(68, "serversTextAlign", serversText, () -> IASConfig.serversTextAlign, value -> IASConfig.serversTextAlign = value);
 
-        // Servers Text X.
-        this.serversTextX = new EditBox(this.font, 9 + box.getWidth(), 68, 75, 20, this.serversTextX, Component.translatable("ias.config.serversText.x"));
-        this.serversTextX.setHint(this.serversTextX.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.serversTextX.setTooltip(Tooltip.create(Component.translatable("ias.config.serversText.x.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.serversTextX.setTooltipDelay(Duration.ofMillis(250L));
-        this.serversTextX.active = box.selected();
-        this.serversTextX.setEditable(box.selected());
-        this.serversTextX.setMaxLength(128);
-        this.serversTextX.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.serversTextX = value;
-            this.serversTextX.setTextColor(Expression.positionValidityColor(value, this.width, this.height, true));
+        // Servers button.
+        this.positionRow(92, "serversButton", IASConfig.serversButton, value -> IASConfig.serversButton = value,
+                () -> IASConfig.serversButtonX, value -> IASConfig.serversButtonX = value,
+                () -> IASConfig.serversButtonY, value -> IASConfig.serversButtonY = value);
+
+        // Crypt and server.
+        LegacyCheckbox box = this.checkbox(5, 116, "allowNoCrypt", IASConfig.allowNoCrypt, value -> IASConfig.allowNoCrypt = value);
+        IASButton server = this.addButton(new IASButton(0, 9 + box.getWidth(), 116, 200, 20, this.serverMessage(), btn -> {
+            switch (IASConfig.server) {
+                case ALWAYS:
+                    IASConfig.server = ServerMode.AVAILABLE;
+                    break;
+                case AVAILABLE:
+                    IASConfig.server = ServerMode.NEVER;
+                    break;
+                default:
+                    IASConfig.server = ServerMode.ALWAYS;
+                    break;
+            }
+            btn.message = this.serverMessage();
+        }));
+        server.tooltip(this, I18n.translate("ias.config.server.tip"), 250);
+
+        // Misc.
+        box = this.checkbox(5, 140, "nickWarns", IASConfig.nickWarns, value -> IASConfig.nickWarns = value);
+        this.checkbox(10 + box.getWidth(), 140, "passwordEchoing", IASConfig.passwordEchoing, value -> IASConfig.passwordEchoing = value);
+        this.checkbox(5, 164, "unexpectedPigs", IASConfig.unexpectedPigs, value -> {
+            IASConfig.unexpectedPigs = value;
+            this.minecraft.getSoundManager().play(SimpleSoundInstance.of(new Identifier(value ? "mob.pig.say" : "mob.pig.death"), 1.0F));
         });
-        this.serversTextX.setValue(Objects.requireNonNullElse(IASConfig.serversTextX, ""));
-        this.addRenderableWidget(this.serversTextX);
-
-        // Servers Text Y.
-        this.serversTextY = new EditBox(this.font, 88 + box.getWidth(), 68, 75, 20, this.serversTextY, Component.translatable("ias.config.serversText.y"));
-        this.serversTextY.setHint(this.serversTextY.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.serversTextY.setTooltip(Tooltip.create(Component.translatable("ias.config.serversText.y.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.serversTextY.setTooltipDelay(Duration.ofMillis(250L));
-        this.serversTextY.active = box.selected();
-        this.serversTextY.setEditable(box.selected());
-        this.serversTextY.setMaxLength(128);
-        this.serversTextY.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.serversTextY = value;
-            this.serversTextY.setTextColor(Expression.positionValidityColor(value, this.width, this.height, false));
+        box = this.checkbox(5, 188, "barNick", IASConfig.barNick, value -> {
+            IASConfig.barNick = value;
+            IASMinecraft.updateTitle();
         });
-        this.serversTextY.setValue(Objects.requireNonNullElse(IASConfig.serversTextY, ""));
-        this.addRenderableWidget(this.serversTextY);
+        this.checkbox(10 + box.getWidth(), 188, "closeOnLogin", IASConfig.closeOnLogin, value -> IASConfig.closeOnLogin = value);
 
-        // Servers Text Align.
-        this.serversTextAlign = Button.builder(CommonComponents.optionNameValue(Component.translatable("ias.config.serversTextAlign"), Component.translatable(IASConfig.serversTextAlign.toString())), btn -> {
-                    // This could be implemented with indexing, but there aren't too many options.
-                    IASConfig.serversTextAlign = switch (IASConfig.serversTextAlign) {
-                        case LEFT -> TextAlign.CENTER;
-                        case CENTER -> TextAlign.RIGHT;
-                        case RIGHT -> TextAlign.LEFT;
-                    };
-                    btn.setMessage(CommonComponents.optionNameValue(Component.translatable("ias.config.serversTextAlign"), Component.translatable(IASConfig.serversTextAlign.toString())));
-                })
-                .bounds(167 + box.getWidth(), 68, Math.min(150, Math.max(20, this.width - 171 - box.getWidth())), 20)
-                .build();
-        this.serversTextAlign.active = box.selected();
-        this.serversTextAlign.setTooltip(Tooltip.create(Component.translatable("ias.config.serversTextAlign.tip")));
-        this.serversTextAlign.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(this.serversTextAlign);
+        // Done.
+        this.addButton(new IASButton(0, this.width / 2 - 100, this.height - 24, 200, 20, I18n.translate("gui.done"), btn -> this.onClose()));
+    }
 
-        // Servers Button.
-        box = Checkbox.builder(Component.translatable("ias.config.serversButton"), this.font)
-                .pos(5, 92)
-                .selected(IASConfig.serversButton)
-                .onValueChange((cb, value) -> {
-                    IASConfig.serversButton = value;
-                    this.serversButtonX.active = value;
-                    this.serversButtonY.active = value;
-                    this.serversButtonX.setEditable(value);
-                    this.serversButtonY.setEditable(value);
-                })
-                .tooltip(Tooltip.create(Component.translatable("ias.config.serversButton.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
+    /**
+     * Adds the checkbox.
+     *
+     * @param x        Checkbox X
+     * @param y        Checkbox Y
+     * @param key      Config translation key, without the {@code ias.config.} prefix
+     * @param value    Current value
+     * @param callback Value change callback
+     * @return Added checkbox
+     */
+    private LegacyCheckbox checkbox(int x, int y, String key, boolean value, Consumer<Boolean> callback) {
+        LegacyCheckbox box = new LegacyCheckbox(0, this.textRenderer, x, y, I18n.translate("ias.config." + key), value, callback);
+        box.tooltip(this, I18n.translate("ias.config." + key + ".tip"), 250);
+        return this.addButton(box);
+    }
 
-        // Servers Button X.
-        this.serversButtonX = new EditBox(this.font, 9 + box.getWidth(), 92, 75, 20, this.serversButtonX, Component.translatable("ias.config.serversButton.x"));
-        this.serversButtonX.setHint(this.serversButtonX.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.serversButtonX.setTooltip(Tooltip.create(Component.translatable("ias.config.serversButton.x.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.serversButtonX.setTooltipDelay(Duration.ofMillis(250L));
-        this.serversButtonX.active = box.selected();
-        this.serversButtonX.setEditable(box.selected());
-        this.serversButtonX.setMaxLength(128);
-        this.serversButtonX.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.serversButtonX = value;
-            this.serversButtonX.setTextColor(Expression.positionValidityColor(value, this.width, this.height, true));
+    /**
+     * Adds the row with the checkbox and X/Y position boxes.
+     *
+     * @param y        Row Y
+     * @param key      Config translation key, without the {@code ias.config.} prefix
+     * @param enabled  Whether the feature is enabled
+     * @param toggle   Feature toggle callback
+     * @param getX     X position expression getter
+     * @param setX     X position expression setter
+     * @param getY     Y position expression getter
+     * @param setY     Y position expression setter
+     * @return An array of the X and the Y position boxes
+     */
+    private IASTextField[] positionRow(int y, String key, boolean enabled, Consumer<Boolean> toggle,
+                                       Supplier<String> getX, Consumer<String> setX,
+                                       Supplier<String> getY, Consumer<String> setY) {
+        IASTextField[] fields = new IASTextField[2];
+        LegacyCheckbox box = this.checkbox(5, y, key, enabled, value -> {
+            toggle.accept(value);
+            fields[0].active(value);
+            fields[1].active(value);
         });
-        this.serversButtonX.setValue(Objects.requireNonNullElse(IASConfig.serversButtonX, ""));
-        this.addRenderableWidget(this.serversButtonX);
+        fields[0] = this.positionBox(9 + box.getWidth(), y, key + ".x", enabled, getX, setX, true);
+        fields[1] = this.positionBox(88 + box.getWidth(), y, key + ".y", enabled, getY, setY, false);
+        return fields;
+    }
 
-        // Servers Button Y.
-        this.serversButtonY = new EditBox(this.font, 88 + box.getWidth(), 92, 75, 20, this.serversButtonY, Component.translatable("ias.config.serversButton.y"));
-        this.serversButtonY.setHint(this.serversButtonY.getMessage().copy().withStyle(ChatFormatting.DARK_GRAY));
-        this.serversButtonY.setTooltip(Tooltip.create(Component.translatable("ias.config.serversButton.y.tip", Component.translatable("key.keyboard.left.alt"))));
-        this.serversButtonY.setTooltipDelay(Duration.ofMillis(250L));
-        this.serversButtonY.active = box.selected();
-        this.serversButtonY.setEditable(box.selected());
-        this.serversButtonY.setMaxLength(128);
-        this.serversButtonY.setResponder(value -> {
-            value = value.isBlank() ? null : Expression.SPACE_PATTERN.matcher(value.strip()).replaceAll(" ");
-            IASConfig.serversButtonY = value;
-            this.serversButtonY.setTextColor(Expression.positionValidityColor(value, this.width, this.height, false));
+    /**
+     * Adds the position box.
+     *
+     * @param x       Box X
+     * @param y       Box Y
+     * @param key     Config translation key, without the {@code ias.config.} prefix
+     * @param enabled Whether the box is enabled
+     * @param getter  Position expression getter
+     * @param setter  Position expression setter
+     * @param isX     Whether it's the X position
+     * @return Added box
+     */
+    private IASTextField positionBox(int x, int y, String key, boolean enabled, Supplier<String> getter, Consumer<String> setter, boolean isX) {
+        String label = I18n.translate("ias.config." + key);
+        IASTextField field = new IASTextField(0, this.textRenderer, x, y, 75, 20, label);
+        field.tooltip(this, I18n.translate("ias.config." + key + ".tip", "Alt"), 250);
+        field.hint(Formatting.DARK_GRAY + label);
+        field.setMaxLength(128);
+        field.active(enabled);
+        field.responder(value -> {
+            value = IUtils.isBlank(value) ? null : Expression.SPACE_PATTERN.matcher(value.trim()).replaceAll(" ");
+            setter.accept(value);
+            field.textColor(Expression.positionValidityColor(value, this.width, this.height, isX));
         });
-        this.serversButtonY.setValue(Objects.requireNonNullElse(IASConfig.serversButtonY, ""));
-        this.addRenderableWidget(this.serversButtonY);
+        String value = getter.get();
+        field.setText(value != null ? value : "");
+        field.textColor(Expression.positionValidityColor(value, this.width, this.height, isX));
+        return this.addField(field);
+    }
 
-        // No Crypt Button.
-        box = Checkbox.builder(Component.translatable("ias.config.allowNoCrypt"), this.font)
-                .pos(5, 116)
-                .selected(IASConfig.allowNoCrypt)
-                .onValueChange((cb, value) -> IASConfig.allowNoCrypt = value)
-                .tooltip(Tooltip.create(Component.translatable("ias.config.allowNoCrypt.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
+    /**
+     * Adds the text align button.
+     *
+     * @param y      Button Y
+     * @param key    Config translation key, without the {@code ias.config.} prefix
+     * @param fields Position boxes of the row
+     * @param getter Text align getter
+     * @param setter Text align setter
+     * @return Added button
+     */
+    private IASButton alignButton(int y, String key, IASTextField[] fields, Supplier<TextAlign> getter, Consumer<TextAlign> setter) {
+        int x = fields[1].x + 79;
+        int width = Math.min(150, Math.max(20, this.width - x - 4));
+        IASButton button = new IASButton(0, x, y, width, 20, this.alignMessage(key, getter.get()), btn -> {
+            switch (getter.get()) {
+                case LEFT:
+                    setter.accept(TextAlign.CENTER);
+                    break;
+                case CENTER:
+                    setter.accept(TextAlign.RIGHT);
+                    break;
+                default:
+                    setter.accept(TextAlign.LEFT);
+                    break;
+            }
+            btn.message = this.alignMessage(key, getter.get());
+        });
+        button.tooltip(this, I18n.translate("ias.config." + key + ".tip"), 250);
+        button.active = fields[0].active();
+        return this.addButton(button);
+    }
 
-        // Sun Server.
-        Button button = Button.builder(CommonComponents.optionNameValue(Component.translatable("ias.config.server"), Component.translatable(IASConfig.server.toString())), btn -> {
-            // Update the value.
-            IASConfig.server = switch (IASConfig.server) {
-                case ALWAYS -> ServerMode.AVAILABLE;
-                case AVAILABLE -> ServerMode.NEVER;
-                case NEVER -> ServerMode.ALWAYS;
-            };
+    /**
+     * Creates the text align button message.
+     *
+     * @param key   Config translation key, without the {@code ias.config.} prefix
+     * @param align Current text align
+     * @return Button message
+     */
+    private String alignMessage(String key, TextAlign align) {
+        return I18n.translate("ias.config." + key) + ": " + I18n.translate(align.toString());
+    }
 
-            // Set the message.
-            btn.setMessage(CommonComponents.optionNameValue(Component.translatable("ias.config.server"), Component.translatable(IASConfig.server.toString())));
-        }).bounds(9 + box.getWidth(), 116, 200, 20).tooltip(Tooltip.create(Component.translatable("ias.config.server.tip"))).build();
-        button.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(button);
-
-        // Nick Warns.
-        box = Checkbox.builder(Component.translatable("ias.config.nickWarns"), this.font)
-                .pos(5, 140)
-                .selected(IASConfig.nickWarns)
-                .onValueChange((cb, value) -> IASConfig.nickWarns = value)
-                .tooltip(Tooltip.create(Component.translatable("ias.config.nickWarns.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
-
-        // Password Echoing.
-        box = Checkbox.builder(Component.translatable("ias.config.passwordEchoing"), this.font)
-                .pos(10 + box.getWidth(), 140)
-                .selected(IASConfig.passwordEchoing)
-                .onValueChange((cb, value) -> IASConfig.passwordEchoing = value)
-                .tooltip(Tooltip.create(Component.translatable("ias.config.passwordEchoing.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
-
-        // Unexpected Pigs.
-        box = Checkbox.builder(Component.translatable("ias.config.unexpectedPigs"), this.font)
-                .pos(5, 164)
-                .selected(IASConfig.unexpectedPigs)
-                .onValueChange((cb, value) -> {
-                    IASConfig.unexpectedPigs = value;
-                    //? if >=26.1 {
-                    this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(value ? SoundEvents.PIG_AMBIENT_BABY : SoundEvents.PIG_DEATH_BABY, 1.0F));
-                    //?} else
-                    /*this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(value ? SoundEvents.PIG_AMBIENT : SoundEvents.PIG_DEATH, 1.0F));*/
-                })
-                .tooltip(Tooltip.create(Component.translatable("ias.config.unexpectedPigs.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
-
-        // Bar Name.
-        box = Checkbox.builder(Component.translatable("ias.config.barNick"), this.font)
-                .pos(5, 188)
-                .selected(IASConfig.barNick)
-                .onValueChange((cb, value) -> {
-                    IASConfig.barNick = value;
-                    this.minecraft.updateTitle();
-                })
-                .tooltip(Tooltip.create(Component.translatable("ias.config.barNick.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
-
-        // Close on Login.
-        box = Checkbox.builder(Component.translatable("ias.config.closeOnLogin"), this.font)
-                .pos(5, 212)
-                .selected(IASConfig.closeOnLogin)
-                .onValueChange((cb, value) -> IASConfig.closeOnLogin = value)
-                .tooltip(Tooltip.create(Component.translatable("ias.config.closeOnLogin.tip")))
-                .build();
-        box.setTooltipDelay(Duration.ofMillis(250L));
-        this.addRenderableWidget(box);
-
-        // Add done button.
-        this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, btn -> this.onClose())
-                .bounds(this.width / 2 - 100, this.height - 24, 200, 20)
-                .build());
+    /**
+     * Creates the server mode button message.
+     *
+     * @return Button message
+     */
+    private String serverMessage() {
+        return I18n.translate("ias.config.server") + ": " + I18n.translate(IASConfig.server.toString());
     }
 
     @Override
-    public void onClose() {
-        // Bruh.
-        assert this.minecraft != null;
-
-        // Save config.
+    void onClose() {
         try {
             IAS.disclaimersStorage();
             IAS.saveConfig();
         } catch (Throwable t) {
             LOGGER.error("IAS: Unable to save config.", t);
         }
-
-        // Close to parent.
-        //$ set_screen 'this.minecraft' 'this.parent'
-        this.minecraft.gui.setScreen(this.parent);
+        super.onClose();
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
-    /*public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
-        // Render background and widgets.
-        //? if >=26.1 {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-        //?} else
-        /*super.render(graphics, mouseX, mouseY, delta);*/
-
-        // Render title.
-        //? if >=26.1 {
-        graphics.centeredText(this.font, this.title, this.width / 2, 5, 0xFF_FF_FF_FF);
-        //?} else
-        /*graphics.drawCenteredString(this.font, this.title, this.width / 2, 5, 0xFF_FF_FF_FF);*/
-
-        // Render current mouse pos if alt is held.
-        //? if >= 1.21.10 {
-        if (this.minecraft.hasAltDown()) {
-        //?} else
-        /*if (Screen.hasAltDown()) {*/
-            graphics.setTooltipForNextFrame(this.font, Component.translatable("ias.config.mousePos", mouseX, mouseY), mouseX, mouseY);
+    public void render(int mouseX, int mouseY, float delta) {
+        this.renderBackground();
+        this.renderWidgets(mouseX, mouseY, delta);
+        IASRender.centered(this.title, this.width / 2, 5, 0xFF_FF_FF_FF);
+        IASRender.flush();
+        if (Screen.isAltDown()) {
+            IASRender.tooltip(Collections.singletonList(I18n.translate("ias.config.mousePos", mouseX, mouseY)), mouseX, mouseY, this.width, this.height);
         }
-    }
-
-    @Override
-    public String toString() {
-        return "ConfigScreen{}";
     }
 }

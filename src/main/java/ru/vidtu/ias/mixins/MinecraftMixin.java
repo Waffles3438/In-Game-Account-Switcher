@@ -1,5 +1,7 @@
 /*
- * In-Game Account Switcher is a mod for Minecraft that allows you to change your logged in account in-game, without restarting Minecraft.
+ * In-Game Account Switcher is a third-party mod for Minecraft Java Edition that
+ * allows you to change your logged in account in-game, without restarting it.
+ *
  * Copyright (C) 2015-2022 The_Fireplace
  * Copyright (C) 2021-2026 VidTu
  *
@@ -20,33 +22,35 @@
 package ru.vidtu.ias.mixins;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.User;
-import net.minecraft.client.main.GameConfig;
-import net.minecraft.client.resources.language.I18n;
-import net.minecraft.locale.Language;
+import net.minecraft.client.resource.pack.ResourcePack;
+import net.minecraft.client.world.ClientWorld;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import ru.vidtu.ias.config.IASConfig;
-import ru.vidtu.ias.extension.MinecraftExtension;
+import ru.vidtu.ias.IAS;
+import ru.vidtu.ias.IASMinecraft;
+import ru.vidtu.ias.legacy.IASResourcePack;
+
+import java.util.List;
 
 /**
- * Mixin for {@link IASConfig#barNick}.
+ * Mixin for IAS lifecycle (startup and shutdown), resources, and {@link ru.vidtu.ias.config.IASConfig#barNick}.
+ * Used instead of entrypoints and the Ornithe Standard Libraries to have no required dependencies.
  *
  * @author VidTu
  */
 @SuppressWarnings("DollarSignInName") // <- Mixin.
 @Mixin(Minecraft.class)
-public final class MinecraftMixin implements MinecraftExtension {
-    @Shadow @Final private User user;
-
-    @Unique
-    private GameConfig ias_gameConfig;
+public final class MinecraftMixin {
+    /**
+     * Resource packs that are always loaded.
+     */
+    @Shadow
+    @Final
+    private List<ResourcePack> requiredResourcePacks;
 
     /**
      * An instance of this class cannot be created.
@@ -57,29 +61,34 @@ public final class MinecraftMixin implements MinecraftExtension {
         throw new AssertionError("No instances.");
     }
 
-    @Inject(method = "<init>", at = @At("RETURN"))
-    private void ias_init_return(GameConfig config, CallbackInfo ci) {
-        // Capture the config.
-        this.ias_gameConfig = config;
+    @Inject(method = "init", at = @At("HEAD"))
+    private void ias$init$head(CallbackInfo ci) {
+        // Initialize the IAS.
+        IASMinecraft.init((Minecraft) (Object) this);
     }
 
-    @Inject(method = "createTitle", at = @At("RETURN"), cancellable = true)
-    private void ias$createTitle$return(CallbackInfoReturnable<String> cir) {
-        // Skip if not enabled or not fully loaded.
-        if (!IASConfig.barNick || !Language.getInstance().has("ias.bar") || this.user == null) return;
-
-        // Modify otherwise.
-        String original = cir.getReturnValue();
-        cir.setReturnValue(I18n.get("ias.bar", original, this.user.getName()));
+    @Inject(method = "init", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;reloadResources()V"))
+    private void ias$init$reloadResources(CallbackInfo ci) {
+        // Register IAS resources (textures and translations) before they are loaded for the first time.
+        this.requiredResourcePacks.add(new IASResourcePack());
     }
 
-    /**
-     * Gets the captured game config.
-     *
-     * @return Game config at launch
-     */
-    @Override
-    public GameConfig ias_gameConfig() {
-        return this.ias_gameConfig;
+    @Inject(method = "init", at = @At("TAIL"))
+    private void ias$init$tail(CallbackInfo ci) {
+        // Apply the window title.
+        IASMinecraft.updateTitle();
+    }
+
+    @Inject(method = "setWorld(Lnet/minecraft/client/world/ClientWorld;Ljava/lang/String;)V", at = @At("TAIL"))
+    private void ias$setWorld$tail(ClientWorld world, String message, CallbackInfo ci) {
+        // Apply the queued login after leaving the world or the server.
+        if (world != null) return;
+        IASMinecraft.onDisconnect((Minecraft) (Object) this);
+    }
+
+    @Inject(method = "shutdown", at = @At("HEAD"))
+    private void ias$shutdown$head(CallbackInfo ci) {
+        // Shut down.
+        IAS.close();
     }
 }

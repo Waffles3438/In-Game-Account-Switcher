@@ -1,5 +1,7 @@
 /*
- * In-Game Account Switcher is a mod for Minecraft that allows you to change your logged in account in-game, without restarting Minecraft.
+ * In-Game Account Switcher is a third-party mod for Minecraft Java Edition that
+ * allows you to change your logged in account in-game, without restarting it.
+ *
  * Copyright (C) 2015-2022 The_Fireplace
  * Copyright (C) 2021-2026 VidTu
  *
@@ -19,37 +21,12 @@
 
 package ru.vidtu.ias.mixins;
 
-import com.mojang.authlib.minecraft.UserApiService;
-//? if >=26.3 {
-import com.mojang.authlib.services.MinecraftServicesDiscoveryService;
-import com.mojang.authlib.services.ProfileResult;
-//?} else {
-/*import com.mojang.authlib.yggdrasil.ProfileResult;
-import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;*/
-//?}
+import com.mojang.authlib.properties.PropertyMap;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.User;
-import net.minecraft.client.gui.screens.social.PlayerSocialManager;
-import net.minecraft.client.main.GameConfig;
-import net.minecraft.client.multiplayer.ProfileKeyPairManager;
-import net.minecraft.client.multiplayer.chat.report.ReportingContext;
-import net.minecraft.client.telemetry.ClientTelemetryManager;
-import net.minecraft.server.Services;
+import net.minecraft.client.Session;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.gen.Accessor;
-import org.spongepowered.asm.mixin.gen.Invoker;
-
-import java.util.concurrent.CompletableFuture;
-
-//? if >=26.2 {
-//? if >=26.3 {
-import com.mojang.authlib.services.FriendsService;
-//?} else {
-/*import com.mojang.authlib.yggdrasil.FriendsService;*/
-//?}
-import net.minecraft.client.gui.screens.social.RemoteFriendListUpdateHandler;
-//?}
 
 /**
  * Mixin accessor for changing session-related data in {@link Minecraft}.
@@ -59,134 +36,21 @@ import net.minecraft.client.gui.screens.social.RemoteFriendListUpdateHandler;
 @SuppressWarnings("DollarSignInName") // <- Mixin.
 @Mixin(Minecraft.class)
 public interface MinecraftAccessor {
-    //? if >=1.21.10 {
     /**
-     * Sets the game services.
+     * Sets the game session.
      *
-     * @param services New services
-     * @see Minecraft#services()
+     * @param session New session
+     * @see Minecraft#getSession()
      */
-    @Accessor("services")
+    @Accessor("session")
     @Mutable
-    void ias$services(Services services);
-    //?}
+    void ias$session(Session session);
 
     /**
-     * Sets the game user.
+     * Gets the profile properties without lazily loading them like {@link Minecraft#getProfileProperties()} does.
      *
-     * @param user New user
-     * @see Minecraft#getUser()
+     * @return Profile properties
      */
-    @Accessor("user")
-    @Mutable
-    void ias$user(User user);
-
-    /**
-     * Sets the profile future.
-     *
-     * @param future New profile future
-     * @see Minecraft#getGameProfile()
-     */
-    @Accessor("profileFuture")
-    @Mutable
-    void ias$profileFuture(CompletableFuture<ProfileResult> future);
-
-    /**
-     * Sets the user API service.
-     *
-     * @param service New user API service
-     */
-    @Accessor("userApiService")
-    @Mutable
-    void ias$userApiService(UserApiService service);
-
-    /**
-     * Sets the user properties future.
-     *
-     * @param future New user properties future
-     */
-    @Accessor("userPropertiesFuture")
-    @Mutable
-    void ias$userPropertiesFuture(CompletableFuture<UserApiService.UserProperties> future);
-
-    //? if >=26.2 {
-    /**
-     * Gets the remote friend list update handler.
-     *
-     * @return Current remote friend list update handler
-     */
-    @Accessor("remoteFriendListUpdateHandler")
-    RemoteFriendListUpdateHandler ias$remoteFriendListUpdateHandler();
-
-    /**
-     * Gets the remote friend list update handler.
-     *
-     * @param friendList Current remote friend list update handler
-     */
-    @Accessor("remoteFriendListUpdateHandler")
-    @Mutable
-    void ias$remoteFriendListUpdateHandler(RemoteFriendListUpdateHandler friendList);
-    //?}
-
-    /**
-     * Sets the player social manager.
-     *
-     * @param manager New player social manager
-     * @see Minecraft#getPlayerSocialManager()
-     */
-    @Accessor("playerSocialManager")
-    @Mutable
-    void ias$playerSocialManager(PlayerSocialManager manager);
-
-    /**
-     * Sets the telemetry manager.
-     *
-     * @param manager New client telemetry manager
-     * @see Minecraft#getTelemetryManager()
-     */
-    @Accessor("telemetryManager")
-    @Mutable
-    void ias$telemetryManager(ClientTelemetryManager manager);
-
-    /**
-     * Sets the new profile key pair manager.
-     *
-     * @param manager New profile key pair manager
-     * @see Minecraft#getProfileKeyPairManager()
-     */
-    @Accessor("profileKeyPairManager")
-    @Mutable
-    void ias$profileKeyPairManager(ProfileKeyPairManager manager);
-
-    /**
-     * Sets the new reporting context.
-     *
-     * @param context New reporting context
-     * @see Minecraft#getReportingContext()
-     */
-    @Accessor("reportingContext")
-    @Mutable
-    void ias$reportingContext(ReportingContext context);
-
-    /**
-     * Creates a new user API service.
-     *
-     * @param service Authentication service
-     * @param config  Game configuration
-     * @return A newly created user API service
-     */
-    @Invoker("createUserApiService")
-    //? if >=26.2 {
-    //? if >=26.3 {
-    static UserApiService ias$createUserApiService(MinecraftServicesDiscoveryService service, GameConfig config) {
-        throw null;
-    }
-    //?} else {
-    /*static UserApiService ias$createUserApiService(YggdrasilAuthenticationService service, GameConfig config) {
-        throw null;
-    }*/
-    //?}
-    //?} else {
-    /*UserApiService ias$createUserApiService(YggdrasilAuthenticationService service, GameConfig config);
-    *///?}
+    @Accessor("profileProperties")
+    PropertyMap ias$profileProperties();
 }

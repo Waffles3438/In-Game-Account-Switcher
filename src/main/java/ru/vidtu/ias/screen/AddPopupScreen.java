@@ -1,5 +1,7 @@
 /*
- * In-Game Account Switcher is a mod for Minecraft that allows you to change your logged in account in-game, without restarting Minecraft.
+ * In-Game Account Switcher is a third-party mod for Minecraft Java Edition that
+ * allows you to change your logged in account in-game, without restarting it.
+ *
  * Copyright (C) 2015-2022 The_Fireplace
  * Copyright (C) 2021-2026 VidTu
  *
@@ -19,32 +21,19 @@
 
 package ru.vidtu.ias.screen;
 
-//? if >=26.1 {
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-//?} else
-/*import net.minecraft.client.gui.GuiGraphics;*/
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.CommonComponents;
-import net.minecraft.network.chat.Component;
-import org.joml.Matrix3x2fStack;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.resource.language.I18n;
 import ru.vidtu.ias.account.Account;
+import ru.vidtu.ias.legacy.IASRender;
 
-import java.time.Duration;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
- * Add popup screen.
+ * Add/edit account popup screen.
  *
  * @author VidTu
  */
-final class AddPopupScreen extends Screen {
-    /**
-     * Parent screen.
-     */
-    private final Screen parent;
-
+final class AddPopupScreen extends PopupScreen {
     /**
      * Account handler.
      */
@@ -54,124 +43,38 @@ final class AddPopupScreen extends Screen {
      * Creates a new add screen.
      *
      * @param parent  Parent screen
-     * @param edit    Whether the account is
+     * @param edit    Whether the account is edited instead of being added
      * @param handler Account handler
      */
     AddPopupScreen(Screen parent, boolean edit, Consumer<Account> handler) {
-        super(Component.translatable(edit ? "ias.edit" : "ias.add"));
-        this.parent = parent;
+        super(parent, I18n.translate(edit ? "ias.edit" : "ias.add"), 80, 50);
         this.handler = handler;
     }
 
     @Override
-    protected void init() {
-        // Bruh.
-        assert this.minecraft != null;
-
-        // Init parent.
-        if (this.parent != null) {
-            //? if >=1.21.11 {
-            this.parent.init(this.width, this.height);
-            //?} else
-            /*this.parent.init(this.minecraft, this.width, this.height);*/
-        }
-
-        // Add offline button.
-        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 24, 150, 20, Component.translatable("ias.add.microsoft"), btn -> {
-            //$set_screen 'this.minecraft' 'new MicrosoftCryptPopupScreen(this.parent, this.handler)'
-            this.minecraft.gui.setScreen(new MicrosoftCryptPopupScreen(this.parent, this.handler));
-        }, Supplier::get);
-        button.setTooltip(Tooltip.create(Component.translatable("ias.add.microsoft.tip")));
-        button.setTooltipDelay(Duration.ofMillis(250L));
+    public void init() {
+        // Add Microsoft button.
+        PopupButton button = new PopupButton(this.width / 2 - 75, this.height / 2 - 24, 150, 20,
+                I18n.translate("ias.add.microsoft"), btn -> this.minecraft.openScreen(new MicrosoftCryptPopupScreen(this.parent, this.handler)));
+        button.tooltip(this, I18n.translate("ias.add.microsoft.tip"), 250);
         button.color(0.5F, 1.0F, 0.5F, true);
-        this.addRenderableWidget(button);
+        this.addButton(button);
 
         // Add offline button.
-        button = new PopupButton(this.width / 2 - 75, this.height / 2, 150, 20, Component.translatable("ias.add.offline"), btn -> {
-            //$set_screen 'this.minecraft' 'new OfflinePopupScreen(this.parent, this.handler)'
-            this.minecraft.gui.setScreen(new OfflinePopupScreen(this.parent, this.handler));
-        }, Supplier::get);
-        button.setTooltip(Tooltip.create(Component.translatable("ias.add.offline.tip")));
-        button.setTooltipDelay(Duration.ofMillis(250L));
+        button = new PopupButton(this.width / 2 - 75, this.height / 2, 150, 20,
+                I18n.translate("ias.add.offline"), btn -> this.minecraft.openScreen(new OfflinePopupScreen(this.parent, this.handler)));
+        button.tooltip(this, I18n.translate("ias.add.offline.tip"), 250);
         button.color(1.0F, 0.5F, 0.5F, true);
-        this.addRenderableWidget(button);
+        this.addButton(button);
 
         // Add cancel button.
-        this.addRenderableWidget(new PopupButton(this.width / 2 - 75, this.height / 2 + 49 - 22, 150, 20,
-                CommonComponents.GUI_CANCEL, btn -> this.onClose(), Supplier::get));
+        this.addButton(new PopupButton(this.width / 2 - 75, this.height / 2 + 49 - 22, 150, 20,
+                I18n.translate("gui.cancel"), btn -> this.onClose()));
     }
 
     @Override
-    //? if >=26.1 {
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
-    /*public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
-        // Bruh.
-        assert this.minecraft != null;
-        Matrix3x2fStack pose = graphics.pose();
-
-        // Render background and widgets.
-        //? if >=26.1 {
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-        //?} else
-        /*super.render(graphics, mouseX, mouseY, delta);*/
-
-        // Render the title.
-        pose.pushMatrix();
-        pose.scale(2.0F, 2.0F);
-        //? if >=26.1 {
-        graphics.centeredText(this.font, this.title, this.width / 4, this.height / 4 - 49 / 2, 0xFF_FF_FF_FF);
-        //?} else
-        /*graphics.drawCenteredString(this.font, this.title, this.width / 4, this.height / 4 - 49 / 2, 0xFF_FF_FF_FF);*/
-        pose.popMatrix();
-    }
-
-    @Override
-    //? if >=26.1 {
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} else
-    /*public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
-        // Bruh.
-        assert this.minecraft != null;
-
-        // Render transparent background if parent exists.
-        if (this.parent != null) {
-            // Render gradient.
-            //? if >=26.1 {
-            this.parent.extractRenderStateWithTooltipAndSubtitles(graphics, 0, 0, delta);
-            //?} elif >= 1.21.10 {
-            /*this.parent.renderWithTooltipAndSubtitles(graphics, 0, 0, delta);
-            *///?} else
-            /*this.parent.renderWithTooltip(graphics, 0, 0, delta);*/
-            graphics.nextStratum();
-            graphics.fill(0, 0, this.width, this.height, 0x80_00_00_00);
-        } else {
-            //? if >=26.1 {
-            super.extractBackground(graphics, mouseX, mouseY, delta);
-            //?} else
-            /*super.renderBackground(graphics, mouseX, mouseY, delta);*/
-        }
-
-        // Render "form".
-        int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        graphics.fill(centerX - 80, centerY - 50, centerX + 80, centerY + 50, 0xF8_20_20_30);
-        graphics.fill(centerX - 79, centerY - 51, centerX + 79, centerY - 50, 0xF8_20_20_30);
-        graphics.fill(centerX - 79, centerY + 50, centerX + 79, centerY + 51, 0xF8_20_20_30);
-    }
-
-    @Override
-    public void onClose() {
-        // Bruh.
-        assert this.minecraft != null;
-
-        // Close to parent.
-        //$set_screen 'this.minecraft' 'this.parent'
-        this.minecraft.gui.setScreen(this.parent);
-    }
-
-    @Override
-    public String toString() {
-        return "AddPopupScreen{}";
+    public void render(int mouseX, int mouseY, float delta) {
+        this.renderPopup(mouseX, mouseY, delta);
+        IASRender.flush();
     }
 }

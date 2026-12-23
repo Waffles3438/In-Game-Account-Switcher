@@ -1,5 +1,7 @@
 /*
- * In-Game Account Switcher is a mod for Minecraft that allows you to change your logged in account in-game, without restarting Minecraft.
+ * In-Game Account Switcher is a third-party mod for Minecraft Java Edition that
+ * allows you to change your logged in account in-game, without restarting it.
+ *
  * Copyright (C) 2015-2022 The_Fireplace
  * Copyright (C) 2021-2026 VidTu
  *
@@ -19,51 +21,55 @@
 
 package ru.vidtu.ias.screen;
 
-//? if >=26.3 {
-import com.mojang.authlib.services.ProfileResult;
-//?} else {
-/*import com.mojang.authlib.yggdrasil.ProfileResult;*/
-//?}
+import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.minecraft.MinecraftProfileTexture;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.ObjectSelectionList;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.DefaultPlayerSkin;
-import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import net.minecraft.client.Session;
+import net.minecraft.client.gui.GuiElement;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ListWidget;
+import net.minecraft.client.render.platform.GlStateManager;
+import net.minecraft.client.resource.language.I18n;
+import net.minecraft.client.resource.skin.DefaultSkinUtils;
+import net.minecraft.resource.Identifier;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import ru.vidtu.ias.IAS;
+import ru.vidtu.ias.IASMinecraft;
 import ru.vidtu.ias.account.Account;
 import ru.vidtu.ias.account.OfflineAccount;
 import ru.vidtu.ias.auth.LoginData;
+import ru.vidtu.ias.config.IASConfig;
 import ru.vidtu.ias.config.IASStorage;
+import ru.vidtu.ias.legacy.IASRender;
+import ru.vidtu.ias.utils.Futures;
+import ru.vidtu.ias.utils.IUtils;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Predicate;
-
-//? if >= 1.21.10 {
-import net.minecraft.world.entity.player.PlayerSkin;
-//?} else
-/*import net.minecraft.client.resources.PlayerSkin;*/
 
 /**
- * Account GUI list.
+ * Account list.
  *
  * @author VidTu
  */
-final class AccountList extends ObjectSelectionList<AccountEntry> {
+final class AccountList extends ListWidget {
     /**
-     * Skins cache.
+     * Skin cache.
      */
-    private static final Map<UUID, PlayerSkin> SKINS = new WeakHashMap<>(4);
+    private static final Map<UUID, Skin> SKINS = new WeakHashMap<>(4);
 
     /**
      * Logger for this class.
      */
-    private static final Logger LOGGER = LoggerFactory.getLogger("IAS/AccountList");
+    private static final Logger LOGGER = LogManager.getLogger("IAS/AccountList");
 
     /**
      * Parent screen.
@@ -71,362 +77,449 @@ final class AccountList extends ObjectSelectionList<AccountEntry> {
     private final AccountScreen screen;
 
     /**
-     * Creates a new accounts list widget.
+     * Shown accounts.
+     */
+    private final List<Account> entries = new ArrayList<>();
+
+    /**
+     * Selected account, {@code null} if none.
+     */
+    private Account selected;
+
+    /**
+     * Hovered account, {@code null} if none.
+     */
+    private Account hovered;
+
+    /**
+     * Last time the hovered account changed, used for the tooltip delay.
+     */
+    private long hoverStart;
+
+    /**
+     * Creates a new list.
      *
+     * @param screen    Parent screen
      * @param minecraft Minecraft instance
      * @param width     List width
-     * @param height    List height
-     * @param offset    List Y offset
-     * @param item      Entry height
+     * @param height    Screen height
+     * @param top       List top Y
+     * @param bottom    List bottom Y
      */
-    AccountList(AccountScreen screen, Minecraft minecraft, int width, int height, int offset, int item) {
-        super(minecraft, width, height, offset, item);
+    AccountList(AccountScreen screen, Minecraft minecraft, int width, int height, int top, int bottom) {
+        super(minecraft, width, height, top, bottom, 12);
         this.screen = screen;
-        this.update(this.screen.search().getValue());
     }
 
     @Override
     public int getRowWidth() {
-        return Math.min(super.getRowWidth(), this.screen.width - (85 + 10) * 2);
+        return Math.max(60, Math.min(super.getRowWidth(), this.screen.width - (85 + 10) * 2));
     }
 
     @Override
-    public void setSelected(@Nullable AccountEntry entry) {
-        // Select.
-        super.setSelected(entry);
+    protected int getScrollbarPosition() {
+        return this.width / 2 + this.getRowWidth() / 2 + 4;
+    }
 
-        // Notify parent.
+    @Override
+    protected int size() {
+        return this.entries.size();
+    }
+
+    @Override
+    protected boolean isEntrySelected(int index) {
+        return this.entries.get(index).equals(this.selected);
+    }
+
+    @Override
+    protected void renderBackground() {
+        // NO-OP
+    }
+
+    /**
+     * Gets the selected account.
+     *
+     * @return Selected account, {@code null} if none
+     */
+    Account selected() {
+        return this.selected;
+    }
+
+    /**
+     * Sets the selected account.
+     *
+     * @param account Selected account, {@code null} if none
+     */
+    void select(Account account) {
+        this.selected = account;
         this.screen.updateSelected();
     }
 
     /**
-     * Update the list by query.
+     * Updates the list, filtering the accounts by the query.
      *
      * @param query Search query
      */
     void update(String query) {
-        // Add all if blank.
-        if (query == null || query.isBlank()) {
-            // Add every account.
-            AccountEntry selected = this.getSelected();
-            this.replaceEntries(IASStorage.ACCOUNTS.stream()
-                    .map(account -> new AccountEntry(this.minecraft, this, account))
-                    .toList());
-            this.setSelected(this.children().contains(selected) ? selected : null);
-
-            // Notify the root.
-            this.screen.updateSelected();
-
-            // Don't process search.
-            return;
+        this.entries.clear();
+        if (query == null || IUtils.isBlank(query)) {
+            this.entries.addAll(IASStorage.ACCOUNTS);
+        } else {
+            String lowerQuery = query.toLowerCase(Locale.ROOT);
+            for (Account account : IASStorage.ACCOUNTS) {
+                if (!account.name().toLowerCase(Locale.ROOT).contains(lowerQuery)) continue;
+                this.entries.add(account);
+            }
+            this.entries.sort((f, s) -> Boolean.compare(
+                    s.name().toLowerCase(Locale.ROOT).startsWith(lowerQuery),
+                    f.name().toLowerCase(Locale.ROOT).startsWith(lowerQuery)
+            ));
         }
+        this.select(this.entries.contains(this.selected) ? this.selected : null);
+    }
 
-        // Lowercase query.
-        String lowerQuery = query.toLowerCase(Locale.ROOT);
+    @Override
+    protected void entryClicked(int index, boolean doubleClick, int mouseX, int mouseY) {
+        // Ignore if the click was used by the swap buttons.
+        if (this.screen.ignoreListClick() || index < 0 || index >= this.entries.size()) return;
 
-        // Add every account.
-        AccountEntry selected = this.getSelected();
-        this.replaceEntries(IASStorage.ACCOUNTS.stream()
-                .filter(account -> account.name().toLowerCase(Locale.ROOT).contains(lowerQuery))
-                .sorted((f, s) -> Boolean.compare(
-                        s.name().toLowerCase(Locale.ROOT).startsWith(lowerQuery),
-                        f.name().toLowerCase(Locale.ROOT).startsWith(lowerQuery)
-                ))
-                .map(account -> new AccountEntry(this.minecraft, this, account))
-                .toList());
-        this.setSelected(this.children().contains(selected) ? selected : null);
-
-        // Notify the root.
-        this.screen.updateSelected();
+        // Select and log in on double click.
+        this.select(this.entries.get(index));
+        if (!doubleClick) return;
+        this.login(!Screen.isShiftDown(), IASConfig.closeOnLogin ? () -> this.minecraft.openScreen(this.screen.parent()) : null);
     }
 
     /**
-     * Log in to this account.
+     * Handles the click on the swap (up/down) buttons of the selected entry.
      *
-     * @param online Whether to try using online authentication
-     * @apiNote The {@code online} parameter may be ignored if the current account doesn't support online authentication
+     * @param mouseX Mouse X
+     * @param mouseY Mouse Y
+     * @return Whether the click has been handled
+     */
+    boolean clickSwap(int mouseX, int mouseY) {
+        if (this.selected == null || !this.isMouseInList(mouseY)) return false;
+        int index = this.getEntryAt(mouseX, mouseY);
+        if (index < 0 || !this.entries.get(index).equals(this.selected)) return false;
+        int right = this.width / 2 + this.getRowWidth() / 2 + 2;
+        int upX = right - 28;
+        if (mouseX >= upX && mouseX <= upX + 11) {
+            this.swapUp(this.selected);
+            return true;
+        }
+        int downX = right - 15;
+        if (mouseX >= downX && mouseX <= downX + 11) {
+            this.swapDown(this.selected);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void renderEntry(int index, int x, int y, int rowHeight, int mouseX, int mouseY) {
+        Account account = this.entries.get(index);
+        int width = this.getRowWidth();
+        boolean hovered = this.isMouseInList(mouseY) && this.getEntryAt(mouseX, mouseY) == index;
+
+        // Render tooltip.
+        if (hovered) {
+            if (this.hovered != account) {
+                this.hovered = account;
+                this.hoverStart = Minecraft.getTime();
+            } else if ((Minecraft.getTime() - this.hoverStart) >= 500L) {
+                List<String> tooltip = Arrays.asList(
+                        I18n.translate("ias.accounts.tip.nick") + ": " + account.name(),
+                        I18n.translate("ias.accounts.tip.uuid") + ": " + account.uuid(),
+                        I18n.translate("ias.accounts.tip.type") + ": " + I18n.translate(account.typeTipKey())
+                );
+                IASRender.lastPass(() -> IASRender.tooltip(tooltip, mouseX, mouseY, this.screen.width, this.screen.height));
+            }
+        } else if (this.hovered == account) {
+            this.hovered = null;
+        }
+
+        // Render the skin head.
+        Skin skin = this.skin(account);
+        this.minecraft.getTextureManager().bind(skin.texture());
+        GlStateManager.color4f(1.0F, 1.0F, 1.0F, 1.0F);
+        GuiElement.drawTexture(x, y, 8.0F, 8.0F, 8, 8, 64.0F, 64.0F);
+        GlStateManager.enableBlend();
+        GlStateManager.blendFunc(770, 771);
+        GuiElement.drawTexture(x, y, 40.0F, 8.0F, 8, 8, 64.0F, 64.0F);
+        GlStateManager.disableBlend();
+
+        // Render the name.
+        Session session = this.minecraft.getSession();
+        int color;
+        if (session == null || !account.name().equalsIgnoreCase(session.getUsername())) {
+            color = 0xFF_FF_FF_FF;
+        } else if (account.uuid().equals(session.getProfile().getId())) {
+            color = 0xFF_00_FF_00;
+        } else if (account.name().equals(session.getUsername())) {
+            color = 0xFF_FF_FF_00;
+        } else {
+            color = 0xFF_FF_80_00;
+        }
+        this.minecraft.textRenderer.drawWithShadow(account.name(), x + 10, y, color);
+
+        // Render the warning.
+        if (account.insecure()) {
+            boolean warning = (System.nanoTime() / 1_000_000_000L) % 2L == 0;
+            this.minecraft.getTextureManager().bind(IASMinecraft.SPRITE);
+            GlStateManager.color4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GlStateManager.enableBlend();
+            GuiElement.drawTexture(x - 6, y - 1, 31.0F, warning ? 10.0F : 0.0F, 2, 10, 256.0F, 256.0F);
+            GlStateManager.disableBlend();
+            if (mouseX >= x - 10 && mouseX <= x && mouseY >= y && mouseY <= y + rowHeight) {
+                List<String> tooltip = this.minecraft.textRenderer.split(I18n.translate("ias.accounts.tip.insecure"), Math.max(100, this.screen.width / 2));
+                IASRender.lastPass(() -> IASRender.tooltip(tooltip, mouseX, mouseY, this.screen.width, this.screen.height));
+            }
+        }
+
+        // Render the swap buttons.
+        if (!account.equals(this.selected)) return;
+        this.minecraft.getTextureManager().bind(IASMinecraft.SPRITE);
+        GlStateManager.color4f(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.enableBlend();
+        int upV;
+        int upX = x + width - 28;
+        if (index == 0) {
+            upV = 14;
+        } else if (mouseX >= upX && mouseY >= y && mouseX <= upX + 11 && mouseY <= y + rowHeight) {
+            upV = 7;
+        } else {
+            upV = 0;
+        }
+        GuiElement.drawTexture(upX, y, 20.0F, upV, 11, 7, 256.0F, 256.0F);
+        int downV;
+        int downX = x + width - 15;
+        if (index == this.entries.size() - 1) {
+            downV = 35;
+        } else if (mouseX >= downX && mouseY >= y && mouseX <= downX + 11 && mouseY <= y + rowHeight) {
+            downV = 28;
+        } else {
+            downV = 21;
+        }
+        GuiElement.drawTexture(downX, y, 20.0F, downV, 11, 7, 256.0F, 256.0F);
+        GlStateManager.disableBlend();
+    }
+
+    /**
+     * Logs in into the selected account.
+     *
+     * @param online     Whether to use online authentication
+     * @param onComplete Action on successful login, {@code null} if none
      */
     void login(boolean online, Runnable onComplete) {
         // Skip if nothing is selected.
-        AccountEntry selected = this.getSelected();
-        if (selected == null) return;
-        Account account = selected.account();
+        Account account = this.selected;
+        if (account == null) return;
 
-        // Check if we should log in online.
+        // Login online.
         if (online && account.canLogin()) {
-            // Initialize and set the login screen.
             LoginPopupScreen login = new LoginPopupScreen(this.screen);
-            //$ set_screen 'this.minecraft' 'login'
-            this.minecraft.gui.setScreen(login);
-
-            // Start login.
-            IAS.executor().execute(() -> {
-                account.login(login, onComplete);
-            });
-            // Don't process further.
+            this.minecraft.openScreen(login);
+            IAS.executor().execute(() -> account.login(login, onComplete));
             return;
         }
 
-        // Initialize and set the login screen.
-        LoginPopupScreen login = new LoginPopupScreen(this.screen);
-        //$ set_screen 'this.minecraft' 'login'
-        this.minecraft.gui.setScreen(login);
-
         // Login offline.
+        LoginPopupScreen login = new LoginPopupScreen(this.screen);
+        this.minecraft.openScreen(login);
         String name = account.name();
         LoginData data = new LoginData(name, OfflineAccount.uuid(name), "ias:offline", false);
         login.success(data, false);
         if (onComplete != null) onComplete.run();
     }
 
+    /**
+     * Opens the edit screen for the selected account.
+     */
     void edit() {
         // Skip if nothing is selected.
-        AccountEntry selected = this.getSelected();
+        Account selected = this.selected;
         if (selected == null) return;
-        int index = this.children().indexOf(selected);
-        if (index < 0 || index >= IASStorage.ACCOUNTS.size()) return;
+        int index = IASStorage.ACCOUNTS.indexOf(selected);
+        if (index < 0) return;
 
-        // Replace in storage.
-        final Screen add = new AddPopupScreen(this.screen, true, account -> {
-            //$ set_screen 'this.minecraft' 'this.screen'
-            this.minecraft.gui.setScreen(this.screen);
-
-            // Add the account and save it.
-            IASStorage.ACCOUNTS.removeIf(Predicate.isEqual(account));
+        // Edit.
+        this.minecraft.openScreen(new AddPopupScreen(this.screen, true, account -> {
+            this.minecraft.openScreen(this.screen);
+            IASStorage.ACCOUNTS.removeIf(account::equals);
             if (index >= IASStorage.ACCOUNTS.size()) {
                 IASStorage.ACCOUNTS.add(account);
             } else {
                 IASStorage.ACCOUNTS.set(index, account);
             }
-
-            // Save storage.
-            try {
-                IAS.disclaimersStorage();
-                IAS.saveStorage();
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Unable to save storage.", t);
-            }
-
-            // Update the list.
-            this.update(this.screen.search().getValue());
-        });
-        //$ set_screen 'this.minecraft' add
-        this.minecraft.gui.setScreen(add);
+            save();
+            this.selected = account;
+            this.update(this.screen.query());
+        }));
     }
 
     /**
      * Deletes the selected account.
-     * Does nothing if nothing is selected.
      *
-     * @param confirm Whether to show the confirmation
+     * @param confirm Whether to ask for confirmation
      */
     void delete(boolean confirm) {
         // Skip if nothing is selected.
-        AccountEntry selected = this.getSelected();
-        if (selected == null) return;
-        Account account = selected.account();
+        Account account = this.selected;
+        if (account == null) return;
 
-        // Skip confirmation if shift is pressed.
+        // Delete without confirmation.
         if (!confirm) {
-            // Remove.
             IASStorage.ACCOUNTS.remove(account);
-
-            // Save storage.
-            try {
-                IAS.disclaimersStorage();
-                IAS.saveStorage();
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Unable to save storage.", t);
-            }
-
-            // Update.
-            this.update(this.screen.search().getValue());
+            save();
+            this.update(this.screen.query());
             return;
         }
 
-        // Display confirmation screen.
-        final Screen delete = new DeletePopupScreen(this.screen, account, () -> {
-            // Delete if confirmed.
-            IASStorage.ACCOUNTS.removeIf(Predicate.isEqual(account));
-
-            // Save storage.
-            try {
-                IAS.disclaimersStorage();
-                IAS.saveStorage();
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Unable to save storage.", t);
-            }
-
-            // Update.
-            this.update(this.screen.search().getValue());
-        });
-        //$ set_screen 'this.minecraft' delete
-        this.minecraft.gui.setScreen(delete);
+        // Ask for confirmation.
+        this.minecraft.openScreen(new DeletePopupScreen(this.screen, account, () -> {
+            IASStorage.ACCOUNTS.removeIf(account::equals);
+            save();
+            this.update(this.screen.query());
+        }));
     }
 
     /**
-     * Opens the account adding screen.
+     * Opens the add screen.
      */
     void add() {
-        final Screen add = new AddPopupScreen(this.screen, false, account -> {
-            // Set to this.
-            //$ set_screen 'this.minecraft' 'this.screen'
-            this.minecraft.gui.setScreen(this.screen);
-
-            // Add the account.
-            IASStorage.ACCOUNTS.removeIf(Predicate.isEqual(account));
+        this.minecraft.openScreen(new AddPopupScreen(this.screen, false, account -> {
+            this.minecraft.openScreen(this.screen);
+            IASStorage.ACCOUNTS.removeIf(account::equals);
             IASStorage.ACCOUNTS.add(account);
-
-            // Save storage.
-            try {
-                IAS.disclaimersStorage();
-                IAS.saveStorage();
-            } catch (Throwable t) {
-                LOGGER.error("IAS: Unable to save storage.", t);
-            }
-
-            // Update the list.
-            this.update(this.screen.search().getValue());
-        });
-        //$ set_screen 'this.minecraft' 'add'
-        this.minecraft.gui.setScreen(add);
+            save();
+            this.update(this.screen.query());
+        }));
     }
 
     /**
-     * Gets the skin for the account entry.
+     * Gets the skin for the account, loading it, if needed.
      *
-     * @param entry Target account entry
-     * @return Player skin, fetched or default
+     * @param account Target account
+     * @return Loaded skin or the default skin, if not loaded (yet)
      */
-    PlayerSkin skin(AccountEntry entry) {
-        // Get and return the skin if already stored.
-        UUID uuid = entry.account().skin();
-        PlayerSkin skin = SKINS.get(uuid);
+    private Skin skin(Account account) {
+        // Get the cached skin.
+        UUID uuid = account.skin();
+        Skin skin = SKINS.get(uuid);
         if (skin != null) return skin;
 
-        // Quickly put the replacer to avoid fetch spam.
-        skin = DefaultPlayerSkin.get(uuid);
+        // Use the default skin until the actual one is loaded.
+        skin = new Skin(DefaultSkinUtils.getDefaultSkin(uuid));
         SKINS.put(uuid, skin);
 
-        // Skip fetching offline skins.
+        // Skip non-online UUIDs.
         if (uuid.version() != 4) return skin;
 
         // Load the skin.
-        CompletableFuture.supplyAsync(() -> {
-            // Fetch the profile
-            //? if >=1.21.10 {
-            ProfileResult result = this.minecraft.services().sessionService().fetchProfile(uuid, false);
-            //?} else
-            /*ProfileResult result = this.minecraft.getMinecraftSessionService().fetchProfile(uuid, false);*/
-
-            // Skip if profile is null.
-            if (result == null) return null;
-
-            // Return the profile.
-            return result.profile();
-        }, IAS.executor()).thenComposeAsync(profile -> {
-            // Skip if profile is null.
-            if (profile == null) return CompletableFuture.completedFuture(null);
-
-            // Load the skin.
-            //? if >= 1.21.10 {
-            return this.minecraft.getSkinManager().get(profile);
-            //?} else
-            /*return this.minecraft.getSkinManager().getOrLoad(profile);*/
+        String name = account.name();
+        CompletableFuture<Void> future = CompletableFuture.supplyAsync(() -> {
+            GameProfile profile = new GameProfile(uuid, name);
+            return this.minecraft.getSessionService().fillProfileProperties(profile, false);
+        }, IAS.executor()).thenApplyAsync(profile -> {
+            if (profile == null) return null;
+            return this.minecraft.getSessionService().getTextures(profile, false);
         }, IAS.executor()).thenAcceptAsync(loaded -> {
-            // Put into map.
-            loaded.ifPresent(newSkin -> SKINS.put(uuid, newSkin));
-        }, this.minecraft).exceptionally(t -> {
-            // Log it.
-            LOGGER.warn("IAS: Unable to load skin: {}", entry, t);
-
-            // Return null.
+            if (loaded == null) return;
+            MinecraftProfileTexture info = loaded.get(MinecraftProfileTexture.Type.SKIN);
+            if (info == null) return;
+            Identifier texture = this.minecraft.getSkinManager().register(info, MinecraftProfileTexture.Type.SKIN);
+            SKINS.put(uuid, new Skin(texture));
+        }, IASMinecraft.MAIN);
+        Futures.exceptionallyAsync(future, t -> {
+            LOGGER.warn("IAS: Unable to load skin: {}", account, t);
             return null;
-        });
-
-        // Return quick skin.
+        }, IAS.executor());
         return skin;
     }
 
     /**
-     * Swaps the entry with the account above, if possible.
+     * Moves the account up.
      *
-     * @param entry Target entry
+     * @param account Target account
      */
-    void swapUp(AccountEntry entry) {
-        // Get and validate indexes.
-        int idx = this.children().indexOf(entry);
-        if (idx < 0 || idx >= IASStorage.ACCOUNTS.size()) return;
-        int upIdx = idx - 1;
-        if (upIdx < 0) return;
+    void swapUp(Account account) {
+        int idx = this.entries.indexOf(account);
+        if (idx <= 0) return;
+        this.swap(account, this.entries.get(idx - 1));
+    }
 
-        // Move storage.
-        IASStorage.ACCOUNTS.set(idx, IASStorage.ACCOUNTS.get(upIdx));
-        IASStorage.ACCOUNTS.set(upIdx, entry.account());
+    /**
+     * Moves the account down.
+     *
+     * @param account Target account
+     */
+    void swapDown(Account account) {
+        int idx = this.entries.indexOf(account);
+        if (idx < 0 || idx + 1 >= this.entries.size()) return;
+        this.swap(account, this.entries.get(idx + 1));
+    }
 
-        // Save storage.
+    /**
+     * Swaps two accounts in the list and in the storage.
+     *
+     * @param first  First account
+     * @param second Second account
+     */
+    private void swap(Account first, Account second) {
+        int firstStorage = IASStorage.ACCOUNTS.indexOf(first);
+        int secondStorage = IASStorage.ACCOUNTS.indexOf(second);
+        if (firstStorage < 0 || secondStorage < 0) return;
+        Collections.swap(IASStorage.ACCOUNTS, firstStorage, secondStorage);
+        save();
+        Collections.swap(this.entries, this.entries.indexOf(first), this.entries.indexOf(second));
+        this.select(first);
+    }
+
+    /**
+     * Saves the storage, logging any errors.
+     */
+    private static void save() {
         try {
             IAS.disclaimersStorage();
             IAS.saveStorage();
         } catch (Throwable t) {
             LOGGER.error("IAS: Unable to save storage.", t);
         }
-
-        // Move elements.
-        //? if <1.21.10 {
-        /*this.children().set(idx, this.children().get(upIdx));
-        this.children().set(upIdx, entry);
-        this.setSelected(entry);
-        *///?} else
-        this.swap(idx, upIdx);
-    }
-
-    /**
-     * Swaps the entry with the account below, if possible.
-     *
-     * @param entry Target entry
-     */
-    void swapDown(AccountEntry entry) {
-        // Get and validate indexes.
-        int idx = this.children().indexOf(entry);
-        if (idx < 0 || idx >= IASStorage.ACCOUNTS.size()) return;
-        int downIdx = idx + 1;
-        if (downIdx >= this.children().size() || downIdx >= IASStorage.ACCOUNTS.size()) return;
-
-        // Move storage.
-        IASStorage.ACCOUNTS.set(idx, IASStorage.ACCOUNTS.get(downIdx));
-        IASStorage.ACCOUNTS.set(downIdx, entry.account());
-
-        // Save storage.
-        try {
-            IAS.disclaimersStorage();
-            IAS.saveStorage();
-        } catch (Throwable t) {
-            LOGGER.error("IAS: Unable to save storage.", t);
-        }
-
-        // Move elements.
-        //? if <1.21.10 {
-        /*this.children().set(idx, this.children().get(downIdx));
-        this.children().set(downIdx, entry);
-        this.setSelected(entry);
-        *///?} else
-        this.swap(idx, downIdx);
-    }
-
-    /**
-     * Gets the screen.
-     *
-     * @return Parent accounts screen
-     */
-    AccountScreen screen() {
-        return this.screen;
     }
 
     @Override
     public String toString() {
         return "AccountList{" +
-                "children=" + this.children() +
+                "entries=" + this.entries +
                 '}';
+    }
+
+    /**
+     * Account skin.
+     *
+     * @author VidTu
+     */
+    private static final class Skin {
+        /**
+         * Skin texture.
+         */
+        private final Identifier texture;
+
+        /**
+         * Creates a new skin.
+         *
+         * @param texture Skin texture
+         */
+        private Skin(Identifier texture) {
+            this.texture = texture;
+        }
+
+        /**
+         * Gets the texture.
+         *
+         * @return Skin texture
+         */
+        private Identifier texture() {
+            return this.texture;
+        }
     }
 }

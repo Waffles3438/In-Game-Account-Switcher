@@ -1,5 +1,7 @@
 /*
- * In-Game Account Switcher is a mod for Minecraft that allows you to change your logged in account in-game, without restarting Minecraft.
+ * In-Game Account Switcher is a third-party mod for Minecraft Java Edition that
+ * allows you to change your logged in account in-game, without restarting it.
+ *
  * Copyright (C) 2015-2022 The_Fireplace
  * Copyright (C) 2021-2026 VidTu
  *
@@ -20,78 +22,80 @@
 package ru.vidtu.ias.screen;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-//? if >=26.1 {
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-//?} else
-/*import net.minecraft.client.gui.GuiGraphics;*/
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
+import net.minecraft.client.render.TextRenderer;
+import net.minecraft.util.math.MathHelper;
+import ru.vidtu.ias.legacy.IASButton;
+import ru.vidtu.ias.legacy.IASRender;
+
+import java.util.function.Consumer;
 
 /**
- * Styled button with popup design.
+ * Popup button with color.
  *
  * @author VidTu
  */
-final class PopupButton extends Button {
+final class PopupButton extends IASButton {
     /**
-     * Button red color.
+     * Target red color.
      */
     private float red = 1.0F;
 
     /**
-     * Button green color.
+     * Target green color.
      */
     private float green = 1.0F;
 
     /**
-     * Button blue color.
+     * Target blue color.
      */
     private float blue = 1.0F;
 
     /**
-     * Button interpolating red color.
+     * Current red color.
      */
     private float currentRed = 1.0F;
 
     /**
-     * Button interpolating green color.
+     * Current green color.
      */
     private float currentGreen = 1.0F;
 
     /**
-     * Button interpolating blue color.
+     * Current blue color.
      */
     private float currentBlue = 1.0F;
 
     /**
-     * Button color multiplier.
+     * Current color multiplier.
      */
     private float multiplier = 1.0F;
 
     /**
+     * Last render time, in nanoseconds. Minecraft 1.8.9 doesn't pass tick delta to buttons.
+     */
+    private long lastRender = System.nanoTime();
+
+    /**
      * Creates a new button.
      *
-     * @param x         Button X
-     * @param y         Button Y
-     * @param width     Button width
-     * @param height    Button height
-     * @param text      Button text
-     * @param press     Button press handler
-     * @param narration Button narration
+     * @param x       Button X
+     * @param y       Button Y
+     * @param width   Button width
+     * @param height  Button height
+     * @param message Button text
+     * @param onPress Press callback
      */
-    PopupButton(int x, int y, int width, int height, Component text, OnPress press, CreateNarration narration) {
-        super(x, y, width, height, text, press, narration);
+    PopupButton(int x, int y, int width, int height, String message, Consumer<IASButton> onPress) {
+        super(0, x, y, width, height, message, onPress);
     }
 
     /**
      * Sets the button color.
      *
-     * @param red     Button R
-     * @param green   Button G
-     * @param blue    Button B
-     * @param instant Whether the color change should be instant
+     * @param red     Target red color
+     * @param green   Target green color
+     * @param blue    Target blue color
+     * @param instant Whether to change the color instantly
      */
     void color(float red, float green, float blue, boolean instant) {
         this.red = red;
@@ -104,52 +108,38 @@ final class PopupButton extends Button {
     }
 
     @Override
-    //? if >=26.1 {
-    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-    //?} elif >=1.21.11 {
-    /*protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-    *///?} else
-    /*protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float delta) {*/
-        // Get values.
-        Minecraft minecraft = Minecraft.getInstance();
-        Font font = minecraft.font;
-        int x = this.getX();
-        int y = this.getY();
-        int width = this.getWidth();
-        int height = this.getHeight();
-        Component message = this.getMessage();
+    public void render(Minecraft minecraft, int mouseX, int mouseY) {
+        if (!this.visible) return;
 
-        // Adjust color.
-        if (this.isHoveredOrFocused() && this.isActive()) {
-            this.multiplier = Mth.clamp(this.multiplier - (delta * 0.25F), 0.75F, 1.0F);
+        // Calculate the delta. (20 ticks per second)
+        long now = System.nanoTime();
+        float delta = Math.min((now - this.lastRender) / 50_000_000.0F, 1.0F);
+        this.lastRender = now;
+
+        // Render the button.
+        TextRenderer font = minecraft.textRenderer;
+        int x = this.x;
+        int y = this.y;
+        int width = this.width;
+        int height = this.height;
+        this.hovered = mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + height;
+        if (this.hovered && this.active) {
+            this.multiplier = MathHelper.clamp(this.multiplier - (delta * 0.25F), 0.75F, 1.0F);
         } else {
-            this.multiplier = Mth.clamp(this.multiplier + (delta * 0.25F), 0.75F, 1.0F);
+            this.multiplier = MathHelper.clamp(this.multiplier + (delta * 0.25F), 0.75F, 1.0F);
         }
         this.currentRed += (this.red - this.currentRed) * delta;
         this.currentGreen += (this.green - this.currentGreen) * delta;
         this.currentBlue += (this.blue - this.currentBlue) * delta;
-
-        // Render background.
         int r = (int) (this.multiplier * 255.0F * this.currentRed);
         int g = (int) (this.multiplier * 255.0F * this.currentGreen);
         int b = (int) (this.multiplier * 255.0F * this.currentBlue);
-        int color = -16777216 | r << 16 | g << 8 | b;
-        graphics.fill(x, y + 1, x + width, y + height - 1, color);
-        graphics.fill(x + 1, y, x + width - 1, y + 1, color);
-        graphics.fill(x + 1, y + height - 1, x + width - 1, y + height, color);
-
-        // Render string.
-        //? if >=26.1 {
-        graphics.text(font, message, x + (width - font.width(message)) / 2, y + height / 2 - 4, 0xFF_00_00_00, false);
-        //?} else
-        /*graphics.drawString(font, message, x + (width - font.width(message)) / 2, y + height / 2 - 4, 0xFF_00_00_00, false);*/
-
-        //? if 1.21.10 {
-        /*// Change cursor.
-        if (this.isHovered()) {
-            graphics.requestCursor(this.isActive() ? com.mojang.blaze3d.platform.cursor.CursorTypes.POINTING_HAND : com.mojang.blaze3d.platform.cursor.CursorTypes.NOT_ALLOWED);
-        }
-        *///?}
+        int color = 0xFF_00_00_00 | r << 16 | g << 8 | b;
+        IASRender.fill(x, y + 1, x + width, y + height - 1, color);
+        IASRender.fill(x + 1, y, x + width - 1, y + 1, color);
+        IASRender.fill(x + 1, y + height - 1, x + width - 1, y + height, color);
+        font.draw(this.message, x + (width - font.getWidth(this.message)) / 2, y + height / 2 - 4, 0xFF_00_00_00);
+        this.tooltip.render(this.hovered, mouseX, mouseY);
     }
 
     @Override

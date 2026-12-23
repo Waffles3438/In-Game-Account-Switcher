@@ -20,7 +20,6 @@
  */
 
 // This is the Ornithe (Fabric Loader for old versions) buildscript for Minecraft 1.8.9.
-// See "settings.gradle.kts" for why this is a standalone build.
 
 import net.fabricmc.loom.task.RunGameTask
 
@@ -45,12 +44,12 @@ description = "Allows you to change which account you are signed in to in-game w
 
 loom {
     // Use debug logging config.
-    log4jConfigs.setFrom(rootDir.resolve("../dev/log4j2.xml"))
+    log4jConfigs.setFrom(rootDir.resolve("dev/log4j2.xml"))
 
     // Set up runs.
     runs {
         named("client") {
-            runDirectory = rootDir.resolve("../run/1.8.9-ornithe")
+            runDirectory = rootDir.resolve("run/1.8.9-ornithe")
         }
         remove(findByName("server"))
     }
@@ -101,15 +100,11 @@ tasks.withType<JavaCompile>().configureEach {
     options.compilerArgs.addAll(listOf("-g", "-Xlint:all", "-Xlint:-options", "-Xlint:-classfile"))
 }
 
-// Shared resources from the main (multi-version) project.
-// Not named "sharedResources": that name resolves to a different (empty) value inside task configuration blocks.
-val iasSharedResources = rootDir.resolve("../src/main/resources").normalize()
-
 // Minecraft 1.8.9 reads "lang/<code>.lang" files with "key=value" lines and
 // mixed-case language codes (e.g., "en_US"), not JSON files like modern versions.
 // Convert the shared JSON translations, so they stay the only source of truth.
 val generateLang = tasks.register("generateLang") {
-    val input = iasSharedResources.resolve("assets/ias/lang")
+    val input = file("src/main/resources/assets/ias/lang")
     val output = layout.buildDirectory.dir("generated/lang")
     inputs.dir(input)
     outputs.dir(output)
@@ -135,11 +130,9 @@ sourceSets.main {
     resources.srcDir(generateLang)
 }
 
-// Shared icons, textures, and the authentication page.
+// Don't ship the JSON translations, they are converted to ".lang" files above.
 tasks.named<ProcessResources>("processResources") {
-    from(iasSharedResources) {
-        include("ias.png", "ias_auth.html", "assets/ias/textures/gui/sprite.png")
-    }
+    exclude("assets/ias/lang/*.json")
 }
 
 tasks.withType<ProcessResources>().configureEach {
@@ -158,8 +151,8 @@ tasks.withType<ProcessResources>().configureEach {
 }
 
 tasks.withType<Jar>().configureEach {
-    from(rootDir.resolve("../LICENSE"))
-    from(rootDir.resolve("../NOTICE"))
+    from(rootDir.resolve("LICENSE"))
+    from(rootDir.resolve("NOTICE"))
     exclude("**/package-info.class")
 
     // Used by the User-Agent and the remote disabling check.
